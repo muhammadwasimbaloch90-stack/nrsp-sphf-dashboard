@@ -2057,6 +2057,86 @@ st.download_button(
     mime="application/pdf"
 )
 
+# -------------------------------------
+# UC WISE STAGE VERIFICATION PENDING PDFs
+# -------------------------------------
+
+import re as _re
+import zipfile as _zipfile
+
+
+def _safe_name(text):
+    cleaned = _re.sub(r"[^A-Za-z0-9_-]+", "_", str(text).strip()).strip("_")
+    return cleaned or "Unknown"
+
+
+@st.cache_data(show_spinner=False)
+def build_uc_wise_pdfs(data, stage_name, bank_name, date_text):
+    """Return ({uc_label: pdf_bytes}, zip_bytes) - one PDF per UC for the given data."""
+    uc_series = data["UC"].fillna("").astype(str).str.strip()
+    uc_series = uc_series.where(uc_series != "", "No UC")
+
+    pdfs = {}
+    for uc_name in sorted(uc_series.unique()):
+        uc_data = data[uc_series == uc_name]
+        pdfs[uc_name] = create_pending_pdf(
+            uc_data,
+            bank_name,
+            f"{stage_name} Verification Pending | UC: {uc_name} | Withdrawal Date: {date_text}"
+        )
+
+    zip_buffer = BytesIO()
+    used_names = set()
+    with _zipfile.ZipFile(zip_buffer, "w", _zipfile.ZIP_DEFLATED) as zf:
+        for uc_name, pdf_bytes in pdfs.items():
+            fname = f"{stage_name}_Pending_UC_{_safe_name(uc_name)}"
+            candidate, n = fname, 2
+            while candidate in used_names:
+                candidate = f"{fname}_{n}"
+                n += 1
+            used_names.add(candidate)
+            zf.writestr(candidate + ".pdf", pdf_bytes)
+
+    return pdfs, zip_buffer.getvalue()
+
+
+section_header(f"📍 UC Wise {stage} Verification Pending PDFs")
+
+if stage_download.empty:
+    st.info(f"No {stage} verification pending records for the selected filters.")
+else:
+    uc_pdfs, uc_zip = build_uc_wise_pdfs(
+        stage_download, stage, bank_option, date_label
+    )
+
+    st.info(f"Total UCs with {stage} Pending: {len(uc_pdfs)}")
+
+    st.download_button(
+        label=f"📦 Download All UCs Separately ({len(uc_pdfs)} PDFs in one ZIP)",
+        data=uc_zip,
+        file_name=f"{stage}_Verification_Pending_UC_Wise.zip",
+        mime="application/zip",
+        key="uc_zip_download"
+    )
+
+    uc_counts = (
+        stage_download["UC"].fillna("").astype(str).str.strip()
+        .replace("", "No UC").value_counts()
+    )
+
+    for uc_name, uc_pdf in uc_pdfs.items():
+        uc_col1, uc_col2 = st.columns([3, 2])
+        uc_col1.markdown(
+            f"**{_html_lib.escape(uc_name)}** — {int(uc_counts.get(uc_name, 0))} pending"
+        )
+        uc_col2.download_button(
+            label=f"📄 {uc_name} PDF",
+            data=uc_pdf,
+            file_name=f"{stage}_Pending_UC_{_safe_name(uc_name)}.pdf",
+            mime="application/pdf",
+            key=f"uc_pdf_{_safe_name(uc_name)}"
+        )
+
 # =========================
 # REMARKS
 # =========================
