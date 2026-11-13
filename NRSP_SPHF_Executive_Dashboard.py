@@ -1816,6 +1816,37 @@ download_cols = [
 
 pending_download = pending_df[download_cols].copy()
 
+# --------------------------
+# Disbursed Date column (selected installment ki disbursed date)
+# Sheet column names: "Disbursed Date 1st installment" ... "4th installment"
+# Agar sheet me column na mile to blank aayega (app crash nahi hogi).
+# --------------------------
+_disb_date_names = {
+    "1st Installment": "Disbursed Date 1st installment",
+    "2nd Installment": "Disbursed Date 2nd installment",
+    "3rd Installment": "Disbursed Date 3rd installment",
+    "4th Installment": "Disbursed Date 4th installment",
+}
+_disb_target = _disb_date_names[installment].strip().lower()
+_disb_col = next(
+    (c for c in pending_df.columns
+     if " ".join(str(c).split()).lower() == _disb_target),
+    None
+)
+
+if _disb_col is not None:
+    _raw_disb = pending_df.loc[pending_download.index, _disb_col]
+    _parsed_disb = pd.to_datetime(_raw_disb, errors="coerce", dayfirst=True)
+    _disb_text = _parsed_disb.dt.strftime("%d-%m-%Y")
+    # Jo date parse na ho usay original text me hi rehne do
+    _disb_text = _disb_text.where(
+        _parsed_disb.notna(),
+        _raw_disb.fillna("").astype(str)
+    )
+    pending_download["Disbursed Date"] = _disb_text.fillna("")
+else:
+    pending_download["Disbursed Date"] = ""
+
 # Village A-Z
 pending_download = pending_download.sort_values(
     by="Village",
