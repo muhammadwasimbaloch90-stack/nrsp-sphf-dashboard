@@ -43,66 +43,145 @@ import base64 as _b64
 import os as _os
 
 
-def _profile_pic_uri():
-    for _n in PROFILE_PIC_CANDIDATES:
-        if _os.path.exists(_n):
-            _ext = _n.rsplit(".", 1)[-1].lower()
-            _mime = "image/png" if _ext == "png" else "image/jpeg"
-            with open(_n, "rb") as _f:
-                return f"data:{_mime};base64," + _b64.b64encode(_f.read()).decode()
+_PIC_STEMS = ["waseem_baloch", "waseem baloch", "waseem-baloch", "waseembaloch",
+              "waseem", "profile", "my_photo", "photo", "me"]
+_PIC_EXTS = (".png", ".jpg", ".jpeg", ".webp")
+
+
+def _search_dirs():
+    dirs = []
+    try:
+        dirs.append(_os.path.dirname(_os.path.abspath(__file__)))
+    except Exception:
+        pass
+    dirs += [_os.getcwd(), _os.path.join(_os.getcwd(), "assets"),
+             _os.path.join(_os.getcwd(), "images")]
+    return [d for d in dict.fromkeys(dirs) if _os.path.isdir(d)]
+
+
+def _find_profile_pic():
+    """Case-insensitive search (Linux/Streamlit Cloud is case-sensitive)."""
+    for d in _search_dirs():
+        files = {f.lower(): f for f in _os.listdir(d)}
+        for stem in _PIC_STEMS:
+            for ext in _PIC_EXTS:
+                if stem + ext in files:
+                    return _os.path.join(d, files[stem + ext])
     return None
 
 
+@st.cache_data(show_spinner=False)
+def _profile_pic_uri_cached(path, mtime):
+    """Square-crop (face-friendly, top biased), resize and embed as base64."""
+    from PIL import Image as _PILImage
+    im = _PILImage.open(path)
+    try:
+        from PIL import ImageOps as _ImageOps
+        im = _ImageOps.exif_transpose(im)
+    except Exception:
+        pass
+    has_alpha = im.mode in ("RGBA", "LA") or "transparency" in im.info
+    im = im.convert("RGBA" if has_alpha else "RGB")
+    w, h = im.size
+    side = min(w, h)
+    left = (w - side) // 2
+    top = 0 if h > w else (h - side) // 2          # keep the face when portrait
+    im = im.crop((left, top, left + side, top + side)).resize((420, 420))
+    buf = BytesIO()
+    if has_alpha:
+        im.save(buf, "PNG", optimize=True); mime = "image/png"
+    else:
+        im.save(buf, "JPEG", quality=90); mime = "image/jpeg"
+    return f"data:{mime};base64," + _b64.b64encode(buf.getvalue()).decode()
+
+
+def _profile_pic_uri():
+    p = _find_profile_pic()
+    if not p:
+        return None
+    try:
+        return _profile_pic_uri_cached(p, _os.path.getmtime(p))
+    except Exception:
+        return None
+
+
+@st.cache_data(show_spinner=False)
+def _logo_uri(path):
+    try:
+        with open(path, "rb") as f:
+            return "data:image/png;base64," + _b64.b64encode(f.read()).decode()
+    except Exception:
+        return ""
+
+
 def profile_avatar_html(size=130, ring=True):
-    """Round photo with animated glowing ring. Falls back to 'WB' initials if no photo."""
+    """Styled round photo: spinning gradient ring, pulsing halo, verified badge."""
     uri = _profile_pic_uri()
     inner = (
         f'<img src="{uri}" alt="{DEV_NAME}">' if uri
         else '<span class="dev-initials">WB</span>'
     )
     return (
-        f'<div class="dev-avatar {"dev-ring" if ring else ""}" '
-        f'style="width:{size}px;height:{size}px;">{inner}</div>'
+        f'<div class="dev-avatar" style="width:{size}px;height:{size}px;">'
+        f'<div class="dev-photo">{inner}</div>'
+        f'<span class="dev-check" style="width:{max(22, size//5)}px;height:{max(22, size//5)}px;'
+        f'font-size:{max(12, size//10)}px;">✔</span></div>'
     )
 
 
 DEV_CSS = """
 <style>
-.dev-avatar {
-    border-radius: 50%; padding: 5px; margin: 0 auto; position: relative;
-    background: conic-gradient(from 0deg, #0b6e4f, #1e88e5, #8e24aa, #ef6c00, #ffd54f, #0b6e4f);
-    box-shadow: 0 10px 30px rgba(0,0,0,.25), 0 0 28px rgba(255,200,60,.55);
-    animation: ringSpin 6s linear infinite;
+.dev-avatar { position: relative; margin: 0 auto; border-radius: 50%; }
+/* spinning gradient ring (only the ring rotates - cheap for the GPU) */
+.dev-avatar::before {
+    content: ""; position: absolute; inset: -7px; border-radius: 50%;
+    background: conic-gradient(from 0deg, #00e5a0, #1e88e5, #b042ff, #ff7a00, #ffd54f, #00e5a0);
+    animation: ringSpin 5s linear infinite; will-change: transform;
 }
-.dev-avatar img, .dev-avatar .dev-initials {
-    width: 100%; height: 100%; border-radius: 50%; object-fit: cover; display: block;
-    border: 4px solid #fff; background: #fff;
-    animation: ringSpinRev 6s linear infinite;
+/* pulsing soft halo */
+.dev-avatar::after {
+    content: ""; position: absolute; inset: -14px; border-radius: 50%;
+    background: radial-gradient(circle, rgba(255,213,79,.55) 0%, rgba(255,213,79,0) 70%);
+    animation: haloPulse 2.8s ease-in-out infinite; z-index: -1; will-change: transform, opacity;
 }
-.dev-avatar .dev-initials {
-    display: flex; align-items: center; justify-content: center; box-sizing: border-box;
-    font-family: 'Poppins', sans-serif; font-weight: 800; font-size: 38px; color: #fff;
+.dev-photo {
+    position: relative; z-index: 1; width: 100%; height: 100%; border-radius: 50%;
+    border: 4px solid #fff; background: #fff; overflow: hidden;
+    box-shadow: 0 12px 30px rgba(0,0,0,.35);
+    animation: floaty 4s ease-in-out infinite;
+}
+.dev-photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.dev-initials {
+    width: 100%; height: 100%; display: flex; align-items: center; justify-content: center;
+    font-family: 'Poppins', sans-serif; font-weight: 800; font-size: 40px; color: #fff;
     background: linear-gradient(135deg, #0e9a6a, #063d1e);
 }
-@keyframes ringSpin    { to { transform: rotate(360deg); } }
-@keyframes ringSpinRev { to { transform: rotate(-360deg); } }
+.dev-check {
+    position: absolute; right: 2%; bottom: 4%; z-index: 3; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center; color: #fff; font-weight: 800;
+    background: linear-gradient(135deg, #1e88e5, #0d47a1); border: 3px solid #fff;
+    box-shadow: 0 4px 12px rgba(0,0,0,.35);
+}
+@keyframes ringSpin  { to { transform: rotate(360deg); } }
+@keyframes haloPulse { 0%,100% {transform: scale(.92); opacity:.6;} 50% {transform: scale(1.12); opacity:1;} }
+@keyframes floaty    { 0%,100% {transform: translateY(0);} 50% {transform: translateY(-4px);} }
 
-.dev-card { text-align: center; margin: 4px 0 18px 0; animation: devIn .9s .2s both; }
+.dev-card { text-align: center; margin: 14px 0 20px 0; animation: devIn .8s .1s both; }
 .dev-name {
-    font-family: 'Poppins', sans-serif; font-weight: 800; font-size: 26px; margin-top: 14px;
+    font-family: 'Poppins', sans-serif; font-weight: 800; font-size: 30px; margin-top: 22px;
     background: linear-gradient(90deg, #0b6e4f, #1e88e5, #8e24aa, #ef6c00, #0b6e4f);
     background-size: 250% auto; -webkit-background-clip: text; background-clip: text;
     -webkit-text-fill-color: transparent; animation: nameShine 5s linear infinite;
     letter-spacing: .5px;
 }
-.dev-role { color: #5a6b5d; font-size: 13.5px; font-weight: 500; margin-top: 2px; }
+.dev-role { color: #5a6b5d; font-size: 14px; font-weight: 500; margin-top: 2px; }
 .dev-badge {
-    display: inline-block; margin-top: 8px; padding: 4px 14px; border-radius: 30px;
+    display: inline-block; margin-top: 10px; padding: 5px 16px; border-radius: 30px;
     font-size: 11.5px; font-weight: 700; letter-spacing: .6px; color: #7a4b00;
     background: linear-gradient(120deg, #fff3c4, #ffe082); border: 1px solid #ffd54f;
 }
 @keyframes nameShine { to { background-position: 250% center; } }
-@keyframes devIn { from {opacity:0; transform: translateY(24px) scale(.94);} to {opacity:1; transform:none;} }
+@keyframes devIn { from {opacity:0; transform: translateY(24px);} to {opacity:1; transform:none;} }
 </style>
 """
 
@@ -137,94 +216,127 @@ if not st.session_state.logged_in:
     # =====================================================
     if not st.session_state.bulb_on:
 
+        _nrsp_u, _sphf_u = _logo_uri(NRSP_LOGO), _logo_uri(SPHF_LOGO)
+        _logo_imgs = "".join(
+            f'<div class="land-logo"><img src="{u}"></div>' for u in (_nrsp_u, _sphf_u) if u
+        )
+        _flies = "".join(
+            f'<i class="fly" style="left:{x}%;top:{y}%;animation-delay:{d}s;animation-duration:{t}s"></i>'
+            for x, y, d, t in [(8,20,0,7),(18,70,1.2,9),(30,35,2.1,8),(44,82,.6,10),(58,18,3,7.5),
+                               (70,60,1.7,9.5),(82,28,.9,8.5),(92,75,2.6,10),(14,48,3.4,8)]
+        )
+
         st.markdown(
             """
             <style>
             .stApp {
-                background: radial-gradient(circle at 50% 0%, #1b2a3a 0%, #0b121b 55%, #05080d 100%);
+                background:
+                    radial-gradient(ellipse at 50% 18%, rgba(255,196,46,.10) 0%, transparent 45%),
+                    radial-gradient(circle at 50% 0%, #1d2f44 0%, #0b121b 58%, #04070b 100%);
                 overflow: hidden;
             }
+            .block-container {max-width: 640px !important;}
 
-            /* floating dust particles */
-            .stApp::before {
-                content: "";
-                position: fixed; inset: 0;
-                background-image:
-                    radial-gradient(2px 2px at 20% 30%, rgba(255,214,102,.35), transparent 60%),
-                    radial-gradient(2px 2px at 70% 20%, rgba(255,214,102,.30), transparent 60%),
-                    radial-gradient(1.5px 1.5px at 85% 65%, rgba(255,255,255,.25), transparent 60%),
-                    radial-gradient(1.5px 1.5px at 35% 80%, rgba(255,255,255,.2), transparent 60%),
-                    radial-gradient(2px 2px at 55% 55%, rgba(255,214,102,.25), transparent 60%);
-                animation: dust 9s ease-in-out infinite alternate;
-                pointer-events: none;
+            /* fireflies */
+            .fly {
+                position: fixed; width: 5px; height: 5px; border-radius: 50%;
+                background: #ffe38a; box-shadow: 0 0 12px 4px rgba(255,215,90,.7);
+                opacity: .0; pointer-events: none; z-index: 0;
+                animation: flyAround 8s ease-in-out infinite;
             }
-            @keyframes dust {
-                from {transform: translateY(0px);}
-                to   {transform: translateY(-18px);}
+            @keyframes flyAround {
+                0%   {opacity: 0; transform: translate(0,0) scale(.6);}
+                25%  {opacity: .9;}
+                50%  {opacity: .4; transform: translate(40px,-60px) scale(1.2);}
+                75%  {opacity: .95;}
+                100% {opacity: 0; transform: translate(-30px,-120px) scale(.6);}
             }
 
+            /* top logos */
+            .land-logos {display:flex; justify-content:center; gap:22px; margin: 4px 0 6px 0;
+                         animation: dropIn .9s ease both;}
+            .land-logo {
+                background: rgba(255,255,255,.95); border-radius: 18px; padding: 10px 18px;
+                box-shadow: 0 10px 30px rgba(0,0,0,.45), 0 0 0 1px rgba(255,255,255,.2);
+                transition: .3s ease;
+            }
+            .land-logo:hover {transform: translateY(-4px) scale(1.05);
+                              box-shadow: 0 16px 36px rgba(255,200,60,.35);}
+            .land-logo img {height: 62px; display:block;}
+            @keyframes dropIn {from {opacity:0; transform: translateY(-30px);} to {opacity:1; transform:none;}}
+
+            /* wire + cap */
             .bulb-wire {
-                width: 3px; height: 70px; margin: 0 auto;
-                background: linear-gradient(#555, #999);
-                border-radius: 2px;
+                width: 3px; height: 54px; margin: 0 auto;
+                background: linear-gradient(#444, #aaa); border-radius: 2px;
+                animation: swing 4s ease-in-out infinite; transform-origin: top center;
             }
             .bulb-cap {
-                width: 46px; height: 26px; margin: 0 auto -6px auto;
-                background: linear-gradient(90deg, #5d5d5d, #b5b5b5, #5d5d5d);
-                border-radius: 6px 6px 3px 3px;
-                position: relative; z-index: 2;
+                width: 50px; height: 28px; margin: 0 auto -8px auto;
+                background: repeating-linear-gradient(0deg,#6b6b6b 0 4px,#b9b9b9 4px 8px);
+                border-radius: 8px 8px 4px 4px; position: relative; z-index: 2;
+                box-shadow: 0 4px 10px rgba(0,0,0,.5);
             }
+            @keyframes swing {0%,100% {transform: rotate(-1.2deg);} 50% {transform: rotate(1.2deg);}}
 
             /* ---- THE BULB BUTTON ---- */
-            div[data-testid="stButton"] {
-                display: flex; justify-content: center;
+            div[data-testid="stButton"] {display: flex; justify-content: center; position: relative;}
+            div[data-testid="stButton"]::before,
+            div[data-testid="stButton"]::after {
+                content: ""; position: absolute; top: 50%; left: 50%;
+                width: 150px; height: 150px; margin: -75px 0 0 -75px; border-radius: 50%;
+                border: 2px solid rgba(255,208,70,.55); pointer-events: none;
+                animation: ripple 3s ease-out infinite;
             }
+            div[data-testid="stButton"]::after {animation-delay: 1.5s;}
+            @keyframes ripple {0% {transform: scale(.9); opacity:.9;} 100% {transform: scale(2.6); opacity:0;}}
+
             div[data-testid="stButton"] button {
-                width: 150px !important;
-                height: 150px !important;
+                width: 150px !important; height: 150px !important;
                 border-radius: 50% 50% 46% 46% / 58% 58% 42% 42% !important;
                 background: radial-gradient(circle at 38% 30%, #fffbe0 0%, #ffe27a 35%, #ffb300 80%, #e69500 100%) !important;
-                border: none !important;
-                font-size: 70px !important;
-                line-height: 1 !important;
-                color: #7a4b00 !important;
-                cursor: pointer;
+                border: none !important; z-index: 3;
                 animation: bulbPulse 2.4s ease-in-out infinite;
                 transition: transform .25s ease;
             }
-            div[data-testid="stButton"] button p {font-size: 70px !important; margin: 0;}
-            div[data-testid="stButton"] button:hover {
-                transform: scale(1.1) rotate(-3deg);
-            }
-            div[data-testid="stButton"] button:active {
-                transform: scale(.94);
-            }
+            div[data-testid="stButton"] button p {font-size: 72px !important; line-height:1 !important; margin: 0;}
+            div[data-testid="stButton"] button:hover {transform: scale(1.12) rotate(-4deg);}
+            div[data-testid="stButton"] button:active {transform: scale(.92);}
             @keyframes bulbPulse {
                 0%,100% {box-shadow: 0 0 30px 8px rgba(255,200,40,.45), 0 0 90px 30px rgba(255,170,0,.20);}
-                50%     {box-shadow: 0 0 50px 16px rgba(255,210,70,.70), 0 0 140px 55px rgba(255,170,0,.32);}
+                50%     {box-shadow: 0 0 55px 18px rgba(255,210,70,.75), 0 0 150px 60px rgba(255,170,0,.34);}
             }
 
-            .bulb-hint {
-                text-align: center;
-                color: #ffe9a8;
-                font-size: 20px;
-                font-weight: 600;
-                margin-top: 38px;
-                letter-spacing: .5px;
+            .land-text {text-align:center; margin-top: 46px; animation: dropIn 1s .3s both;}
+            .land-hint {
+                display:inline-block; color:#ffe9a8; font-size:18px; font-weight:600; letter-spacing:.6px;
+                padding: 9px 26px; border-radius: 40px;
+                background: rgba(255,233,168,.08); border: 1px solid rgba(255,233,168,.30);
                 animation: hintFade 2.4s ease-in-out infinite;
             }
-            .bulb-sub {
-                text-align: center; color: #7f8da0; font-size: 13.5px; margin-top: 6px;
+            @keyframes hintFade {0%,100% {opacity:.6;} 50% {opacity:1;}}
+            .land-title {
+                font-size: 34px; font-weight: 800; margin-top: 26px; letter-spacing: .5px;
+                background: linear-gradient(90deg,#ffe082,#ffffff,#80deea,#ffe082);
+                background-size: 250% auto; -webkit-background-clip: text; background-clip: text;
+                -webkit-text-fill-color: transparent; animation: shine 6s linear infinite;
             }
-            @keyframes hintFade {
-                0%,100% {opacity: .55;}
-                50% {opacity: 1;}
-            }
+            @keyframes shine {to {background-position: 250% center;}}
+            .land-sub {color:#8fa1b6; font-size:14px; margin-top: 4px; letter-spacing:.4px;}
+
+            .land-dev {display:flex; align-items:center; justify-content:center; gap:22px; margin-top: 46px;
+                       animation: dropIn 1s .6s both;}
+            .land-dev .dev-avatar {margin: 0;}
+            .land-dev-txt {text-align:left; color:#8fa1b6; font-size:12px; line-height:1.5;}
+            .land-dev-txt b {color:#ffe9a8; font-size:16px; font-family:'Poppins',sans-serif;}
             </style>
             """,
             unsafe_allow_html=True
         )
 
+        st.markdown(DEV_CSS, unsafe_allow_html=True)
+        st.markdown(_flies, unsafe_allow_html=True)
+        st.markdown(f'<div class="land-logos">{_logo_imgs}</div>', unsafe_allow_html=True)
         st.markdown('<div class="bulb-wire"></div><div class="bulb-cap"></div>', unsafe_allow_html=True)
 
         if st.button("💡", key="bulb_btn"):
@@ -232,9 +344,16 @@ if not st.session_state.logged_in:
             st.rerun()
 
         st.markdown(
-            """
-            <div class="bulb-hint">Tap the bulb to light up</div>
-            <div class="bulb-sub">NRSP — SPHF Flood Reconstruction MIS</div>
+            f"""
+            <div class="land-text">
+                <span class="land-hint">✨ Tap the bulb to light up ✨</span>
+                <div class="land-title">NRSP — SPHF MIS</div>
+                <div class="land-sub">Flood Reconstruction Monitoring &amp; Information System</div>
+            </div>
+            <div class="land-dev">
+                {profile_avatar_html(96)}
+                <div class="land-dev-txt">Designed &amp; Developed by<br><b>{DEV_NAME}</b><br>MIS – M&amp;E Officer</div>
+            </div>
             """,
             unsafe_allow_html=True
         )
@@ -250,12 +369,6 @@ if not st.session_state.logged_in:
         /* room lights up */
         .stApp {
             background: radial-gradient(circle at 50% -10%, #fff6cf 0%, #eafaf1 38%, #e3f2e8 70%, #d6ebde 100%);
-            animation: lightsOn 1.1s ease-out;
-        }
-        @keyframes lightsOn {
-            0%   {filter: brightness(.25);}
-            40%  {filter: brightness(1.5);}
-            100% {filter: brightness(1);}
         }
 
         /* soft light cone from top */
@@ -276,8 +389,7 @@ if not st.session_state.logged_in:
             line-height: 1;
             margin-bottom: 4px;
             filter: drop-shadow(0 0 18px rgba(255,190,0,.9));
-            animation: bulbGlow 3s ease-in-out infinite;
-        }
+            }
         @keyframes bulbGlow {
             0%,100% {filter: drop-shadow(0 0 12px rgba(255,190,0,.7));}
             50%     {filter: drop-shadow(0 0 28px rgba(255,200,40,1));}
@@ -286,7 +398,6 @@ if not st.session_state.logged_in:
         /* ---- Login card ---- */
         div[data-testid="stForm"] {
             background: rgba(255,255,255,.92);
-            backdrop-filter: blur(8px);
             padding: 38px 42px 28px 42px;
             border-radius: 26px;
             border: 1px solid #e3ede4;
@@ -378,7 +489,7 @@ if not st.session_state.logged_in:
     st.markdown(
         f"""
         <div class="dev-card">
-            {profile_avatar_html(140)}
+            {profile_avatar_html(200)}
             <div class="dev-name">{DEV_NAME}</div>
             <div class="dev-role">{DEV_TITLE}</div>
             <span class="dev-badge">✨ SYSTEM DEVELOPER</span>
@@ -824,7 +935,7 @@ st.markdown(
 
 
     /* ============ PROFILE IN SIDEBAR ============ */
-    .side-dev { text-align:center; margin: 0 0 22px 0; }
+    .side-dev { text-align:center; margin: 6px 0 26px 0; }
     .side-dev .dev-avatar { box-shadow: 0 6px 20px rgba(0,0,0,.35), 0 0 20px rgba(255,213,79,.5); }
     .side-dev-name { color:#fff; font-weight:800; font-size:17px; margin-top:10px; font-family:'Poppins',sans-serif; }
     .side-dev-role { color:#bfe8d3; font-size:12px; font-weight:500; }
@@ -890,6 +1001,10 @@ st.markdown(
     }
     @keyframes fadeUp { from {opacity:0; transform: translateY(18px);} to {opacity:1; transform:none;} }
 
+    /* Logos: lift & glow on hover */
+    div[data-testid="stImage"] img { transition: transform .3s ease, filter .3s ease; border-radius: 10px; }
+    div[data-testid="stImage"] img:hover { transform: scale(1.07); filter: drop-shadow(0 8px 16px rgba(0,80,40,.35)); }
+
     /* Nicer scrollbar */
     ::-webkit-scrollbar { width: 10px; height: 10px; }
     ::-webkit-scrollbar-thumb { background: linear-gradient(#0b6e4f, #1565c0); border-radius: 10px; }
@@ -909,7 +1024,7 @@ st.sidebar.markdown(
         <p>Flood Reconstruction Monitoring</p>
     </div>
     <div class="side-dev">
-        """ + profile_avatar_html(86) + """
+        """ + profile_avatar_html(120) + """
         <div class="side-dev-name">""" + DEV_NAME + """</div>
         <div class="side-dev-role">MIS – M&amp;E Officer</div>
     </div>
@@ -1602,10 +1717,10 @@ st.markdown(
 
 st.markdown('<div class="nrsp-banner">', unsafe_allow_html=True)
 
-col1, col2, col3 = st.columns([1, 3, 1])
+col1, col2, col3 = st.columns([1.3, 3, 1.3])
 
 with col1:
-    st.image(NRSP_LOGO, width=105)
+    st.image(NRSP_LOGO, width=190)
 
 with col2:
     st.markdown(
@@ -1617,7 +1732,7 @@ with col2:
     )
 
 with col3:
-    st.image(SPHF_LOGO, width=105)
+    st.image(SPHF_LOGO, width=190)
 
 st.markdown('</div>', unsafe_allow_html=True)
 
@@ -2861,7 +2976,7 @@ st.markdown(
         padding-bottom:10px;
     ">
         <div style="display:flex;align-items:center;justify-content:center;gap:16px;flex-wrap:wrap;">
-            """ + profile_avatar_html(64) + """
+            """ + profile_avatar_html(84) + """
             <div style="text-align:left;">
                 Designed &amp; Developed by<br>
                 <b style="font-size:18px;font-family:Poppins,sans-serif;color:#0b6e4f;">""" + DEV_NAME + """</b><br>
