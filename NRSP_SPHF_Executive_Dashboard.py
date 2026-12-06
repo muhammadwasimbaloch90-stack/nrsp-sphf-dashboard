@@ -32,117 +32,279 @@ SPHF_LOGO = "SPHF_Logo.png"
 GOVT_LOGO = "Govt_Balochistan.png"
 
 # =========================
-# LOGIN SYSTEM
+# LOGIN SYSTEM  (Bulb style)
 # =========================
 
 if "logged_in" not in st.session_state:
     st.session_state.logged_in = False
 
+if "bulb_on" not in st.session_state:
+    st.session_state.bulb_on = False
+
 if not st.session_state.logged_in:
 
+    # ---------- Common styling ----------
     st.markdown(
         """
         <style>
+        @import url('https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&display=swap');
 
-        /* Hide default Streamlit chrome for a cleaner login look */
         #MainMenu, header, footer {visibility: hidden;}
-
-        .stApp {
-            background: radial-gradient(circle at top left, #eafaf1 0%, #f6fbf7 45%, #eef6f0 100%);
-        }
-
-        /* Login Card */
-        div[data-testid="stForm"] {
-            background-color: #ffffff;
-            padding: 40px 45px 30px 45px;
-            border-radius: 22px;
-            box-shadow: 0px 15px 45px rgba(0, 80, 0, 0.12);
-            border: 1px solid #e3ede4;
-            max-width: 420px;
-            margin: auto;
-        }
-
-        /* Input fields */
-        div[data-testid="stForm"] input {
-            border-radius: 10px !important;
-            border: 1.5px solid #d7e5da !important;
-            padding: 10px 12px !important;
-            font-size: 15px !important;
-            background-color: #f9fbfa !important;
-        }
-
-        div[data-testid="stForm"] input:focus {
-            border: 1.5px solid #006400 !important;
-            box-shadow: 0 0 0 3px rgba(0,100,0,0.12) !important;
-        }
-
-        /* Only style the SUBMIT button, never the password eye icon */
-        div[data-testid="stFormSubmitButton"] button {
-            background: linear-gradient(135deg, #007a00, #004d00);
-            color: white !important;
-            font-weight: 600;
-            font-size: 16px;
-            border-radius: 10px;
-            height: 46px;
-            width: 100%;
-            border: none;
-            margin-top: 10px;
-            transition: 0.25s ease;
-        }
-
-        div[data-testid="stFormSubmitButton"] button:hover {
-            background: linear-gradient(135deg, #005c00, #003300);
-            transform: translateY(-1px);
-            box-shadow: 0px 6px 18px rgba(0,80,0,0.25);
-        }
-
-        .login-logo-box {
-            display: flex;
-            justify-content: center;
-            align-items: center;
-            margin-bottom: 10px;
-        }
-
-        .login-title {
-            text-align:center;
-            color:#004d00;
-            font-weight:800;
-            font-size:30px;
-            margin-bottom:2px;
-            letter-spacing: 0.5px;
-        }
-
-        .login-subtitle {
-            text-align:center;
-            color:#5a6b5d;
-            font-size:15px;
-            margin-bottom:25px;
-        }
-
-        .login-footer {
-            text-align:center;
-            color:#8a9a8c;
-            font-size:12.5px;
-            margin-top:18px;
-            line-height:1.6;
-        }
-
-        .login-footer b {
-            color:#4a5a4c;
-        }
-
+        html, body, [class*="css"] {font-family: 'Poppins', sans-serif !important;}
+        .block-container {padding-top: 1.5rem !important; max-width: 560px;}
         </style>
         """,
         unsafe_allow_html=True
     )
 
-    st.markdown("<br>", unsafe_allow_html=True)
+    # =====================================================
+    # STAGE 1 : DARK ROOM  +  GLOWING BULB BUTTON
+    # =====================================================
+    if not st.session_state.bulb_on:
 
-    st.markdown('<div class="login-logo-box">', unsafe_allow_html=True)
+        st.markdown(
+            """
+            <style>
+            .stApp {
+                background: radial-gradient(circle at 50% 0%, #1b2a3a 0%, #0b121b 55%, #05080d 100%);
+                overflow: hidden;
+            }
+
+            /* floating dust particles */
+            .stApp::before {
+                content: "";
+                position: fixed; inset: 0;
+                background-image:
+                    radial-gradient(2px 2px at 20% 30%, rgba(255,214,102,.35), transparent 60%),
+                    radial-gradient(2px 2px at 70% 20%, rgba(255,214,102,.30), transparent 60%),
+                    radial-gradient(1.5px 1.5px at 85% 65%, rgba(255,255,255,.25), transparent 60%),
+                    radial-gradient(1.5px 1.5px at 35% 80%, rgba(255,255,255,.2), transparent 60%),
+                    radial-gradient(2px 2px at 55% 55%, rgba(255,214,102,.25), transparent 60%);
+                animation: dust 9s ease-in-out infinite alternate;
+                pointer-events: none;
+            }
+            @keyframes dust {
+                from {transform: translateY(0px);}
+                to   {transform: translateY(-18px);}
+            }
+
+            .bulb-wire {
+                width: 3px; height: 70px; margin: 0 auto;
+                background: linear-gradient(#555, #999);
+                border-radius: 2px;
+            }
+            .bulb-cap {
+                width: 46px; height: 26px; margin: 0 auto -6px auto;
+                background: linear-gradient(90deg, #5d5d5d, #b5b5b5, #5d5d5d);
+                border-radius: 6px 6px 3px 3px;
+                position: relative; z-index: 2;
+            }
+
+            /* ---- THE BULB BUTTON ---- */
+            div[data-testid="stButton"] {
+                display: flex; justify-content: center;
+            }
+            div[data-testid="stButton"] button {
+                width: 150px !important;
+                height: 150px !important;
+                border-radius: 50% 50% 46% 46% / 58% 58% 42% 42% !important;
+                background: radial-gradient(circle at 38% 30%, #fffbe0 0%, #ffe27a 35%, #ffb300 80%, #e69500 100%) !important;
+                border: none !important;
+                font-size: 70px !important;
+                line-height: 1 !important;
+                color: #7a4b00 !important;
+                cursor: pointer;
+                animation: bulbPulse 2.4s ease-in-out infinite;
+                transition: transform .25s ease;
+            }
+            div[data-testid="stButton"] button p {font-size: 70px !important; margin: 0;}
+            div[data-testid="stButton"] button:hover {
+                transform: scale(1.1) rotate(-3deg);
+            }
+            div[data-testid="stButton"] button:active {
+                transform: scale(.94);
+            }
+            @keyframes bulbPulse {
+                0%,100% {box-shadow: 0 0 30px 8px rgba(255,200,40,.45), 0 0 90px 30px rgba(255,170,0,.20);}
+                50%     {box-shadow: 0 0 50px 16px rgba(255,210,70,.70), 0 0 140px 55px rgba(255,170,0,.32);}
+            }
+
+            .bulb-hint {
+                text-align: center;
+                color: #ffe9a8;
+                font-size: 20px;
+                font-weight: 600;
+                margin-top: 38px;
+                letter-spacing: .5px;
+                animation: hintFade 2.4s ease-in-out infinite;
+            }
+            .bulb-sub {
+                text-align: center; color: #7f8da0; font-size: 13.5px; margin-top: 6px;
+            }
+            @keyframes hintFade {
+                0%,100% {opacity: .55;}
+                50% {opacity: 1;}
+            }
+            </style>
+            """,
+            unsafe_allow_html=True
+        )
+
+        st.markdown('<div class="bulb-wire"></div><div class="bulb-cap"></div>', unsafe_allow_html=True)
+
+        if st.button("💡", key="bulb_btn"):
+            st.session_state.bulb_on = True
+            st.rerun()
+
+        st.markdown(
+            """
+            <div class="bulb-hint">Tap the bulb to light up</div>
+            <div class="bulb-sub">NRSP — SPHF Flood Reconstruction MIS</div>
+            """,
+            unsafe_allow_html=True
+        )
+
+        st.stop()
+
+    # =====================================================
+    # STAGE 2 : LIGHTS ON  +  ANIMATED LOGIN CARD
+    # =====================================================
+    st.markdown(
+        """
+        <style>
+        /* room lights up */
+        .stApp {
+            background: radial-gradient(circle at 50% -10%, #fff6cf 0%, #eafaf1 38%, #e3f2e8 70%, #d6ebde 100%);
+            animation: lightsOn 1.1s ease-out;
+        }
+        @keyframes lightsOn {
+            0%   {filter: brightness(.25);}
+            40%  {filter: brightness(1.5);}
+            100% {filter: brightness(1);}
+        }
+
+        /* soft light cone from top */
+        .stApp::before {
+            content: "";
+            position: fixed; top: 0; left: 50%;
+            width: 900px; height: 520px;
+            transform: translateX(-50%);
+            background: radial-gradient(ellipse at top, rgba(255,226,122,.55) 0%, rgba(255,226,122,0) 70%);
+            pointer-events: none;
+            animation: coneIn 1.4s ease-out;
+        }
+        @keyframes coneIn {from {opacity: 0;} to {opacity: 1;}}
+
+        .lit-bulb {
+            text-align: center;
+            font-size: 54px;
+            line-height: 1;
+            margin-bottom: 4px;
+            filter: drop-shadow(0 0 18px rgba(255,190,0,.9));
+            animation: bulbGlow 3s ease-in-out infinite;
+        }
+        @keyframes bulbGlow {
+            0%,100% {filter: drop-shadow(0 0 12px rgba(255,190,0,.7));}
+            50%     {filter: drop-shadow(0 0 28px rgba(255,200,40,1));}
+        }
+
+        /* ---- Login card ---- */
+        div[data-testid="stForm"] {
+            background: rgba(255,255,255,.92);
+            backdrop-filter: blur(8px);
+            padding: 38px 42px 28px 42px;
+            border-radius: 26px;
+            border: 1px solid #e3ede4;
+            box-shadow: 0 25px 60px rgba(0,80,0,.16), 0 0 0 6px rgba(255,226,122,.18);
+            animation: cardIn .9s cubic-bezier(.2,.9,.3,1.2) both;
+            position: relative;
+        }
+        div[data-testid="stForm"]::before {
+            content: "";
+            position: absolute; top: 0; left: 0; right: 0; height: 6px;
+            border-radius: 26px 26px 0 0;
+            background: linear-gradient(90deg, #0b6e4f, #1e88e5, #8e24aa, #ef6c00);
+        }
+        @keyframes cardIn {
+            from {opacity: 0; transform: translateY(40px) scale(.92);}
+            to   {opacity: 1; transform: translateY(0) scale(1);}
+        }
+
+        div[data-testid="stForm"] input {
+            border-radius: 12px !important;
+            border: 1.5px solid #d7e5da !important;
+            padding: 11px 14px !important;
+            font-size: 15px !important;
+            background-color: #f9fbfa !important;
+            transition: .2s ease;
+        }
+        div[data-testid="stForm"] input:focus {
+            border: 1.5px solid #0b8a5f !important;
+            box-shadow: 0 0 0 4px rgba(11,138,95,.14) !important;
+        }
+        div[data-testid="stForm"] label p {
+            font-weight: 600 !important; color: #2f4a37 !important;
+        }
+
+        div[data-testid="stFormSubmitButton"] button {
+            background: linear-gradient(135deg, #0e9a6a, #004d00);
+            color: #fff !important;
+            font-weight: 700;
+            font-size: 16px;
+            border-radius: 12px;
+            height: 48px;
+            width: 100%;
+            border: none;
+            margin-top: 8px;
+            letter-spacing: .4px;
+            transition: .25s ease;
+        }
+        div[data-testid="stFormSubmitButton"] button:hover {
+            background: linear-gradient(135deg, #0b7f56, #003300);
+            transform: translateY(-2px);
+            box-shadow: 0 10px 24px rgba(0,80,0,.30);
+        }
+
+        .login-title {
+            text-align:center; color:#004d00; font-weight:800;
+            font-size:30px; margin: 6px 0 2px 0; letter-spacing:.5px;
+            animation: cardIn .8s .15s both;
+        }
+        .login-subtitle {
+            text-align:center; color:#5a6b5d; font-size:14.5px; margin-bottom:22px;
+            animation: cardIn .8s .25s both;
+        }
+        .login-footer {
+            text-align:center; color:#7d8e80; font-size:12.5px;
+            margin-top:20px; line-height:1.6;
+            animation: cardIn .8s .5s both;
+        }
+        .login-footer b {color:#3f5443;}
+
+        /* small "switch off" button under the card */
+        div[data-testid="stButton"] button {
+            background: transparent !important;
+            color: #5a6b5d !important;
+            border: 1px dashed #b5c9ba !important;
+            border-radius: 10px !important;
+            font-size: 13px !important;
+            box-shadow: none !important;
+        }
+        div[data-testid="stButton"] button:hover {
+            color: #004d00 !important; border-color: #0b8a5f !important;
+        }
+        div[data-testid="stButton"] {display:flex; justify-content:center;}
+        </style>
+        """,
+        unsafe_allow_html=True
+    )
+
     lc1, lc2, lc3 = st.columns([2, 1, 2])
     with lc2:
-        st.image(NRSP_LOGO, width=90)
-    st.markdown('</div>', unsafe_allow_html=True)
+        try:
+            st.image(NRSP_LOGO, width=90)
+        except Exception:
+            st.markdown('<div class="lit-bulb">💡</div>', unsafe_allow_html=True)
 
     st.markdown('<div class="login-title">NRSP — SPHF MIS</div>', unsafe_allow_html=True)
     st.markdown('<div class="login-subtitle">Flood Reconstruction Monitoring &amp; Information System</div>', unsafe_allow_html=True)
@@ -165,6 +327,10 @@ if not st.session_state.logged_in:
             else:
                 st.error("❌ Invalid Username or Password")
 
+    if st.button("🌙 Switch off the light", key="bulb_off"):
+        st.session_state.bulb_on = False
+        st.rerun()
+
     st.markdown(
         """
         <div class="login-footer">
@@ -176,6 +342,7 @@ if not st.session_state.logged_in:
     )
 
     st.stop()
+
 
 # =========================
 # GLOBAL DASHBOARD STYLING
