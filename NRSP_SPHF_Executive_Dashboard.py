@@ -31,6 +31,81 @@ NRSP_LOGO = "NRSP_Logo.png"
 SPHF_LOGO = "SPHF_Logo.png"
 GOVT_LOGO = "Govt_Balochistan.png"
 
+# Developer photo: put your picture next to this file with ANY of these names
+PROFILE_PIC_CANDIDATES = [
+    "Waseem_Baloch.jpg", "Waseem_Baloch.jpeg", "Waseem_Baloch.png",
+    "Profile.jpg", "Profile.jpeg", "Profile.png", "My_Photo.jpg", "My_Photo.png",
+]
+DEV_NAME = "Waseem Baloch"
+DEV_TITLE = "MIS – M&E Officer · NRSP SPHF Project"
+
+import base64 as _b64
+import os as _os
+
+
+def _profile_pic_uri():
+    for _n in PROFILE_PIC_CANDIDATES:
+        if _os.path.exists(_n):
+            _ext = _n.rsplit(".", 1)[-1].lower()
+            _mime = "image/png" if _ext == "png" else "image/jpeg"
+            with open(_n, "rb") as _f:
+                return f"data:{_mime};base64," + _b64.b64encode(_f.read()).decode()
+    return None
+
+
+def profile_avatar_html(size=130, ring=True):
+    """Round photo with animated glowing ring. Falls back to 'WB' initials if no photo."""
+    uri = _profile_pic_uri()
+    inner = (
+        f'<img src="{uri}" alt="{DEV_NAME}">' if uri
+        else '<span class="dev-initials">WB</span>'
+    )
+    return (
+        f'<div class="dev-avatar {"dev-ring" if ring else ""}" '
+        f'style="width:{size}px;height:{size}px;">{inner}</div>'
+    )
+
+
+DEV_CSS = """
+<style>
+.dev-avatar {
+    border-radius: 50%; padding: 5px; margin: 0 auto; position: relative;
+    background: conic-gradient(from 0deg, #0b6e4f, #1e88e5, #8e24aa, #ef6c00, #ffd54f, #0b6e4f);
+    box-shadow: 0 10px 30px rgba(0,0,0,.25), 0 0 28px rgba(255,200,60,.55);
+    animation: ringSpin 6s linear infinite;
+}
+.dev-avatar img, .dev-avatar .dev-initials {
+    width: 100%; height: 100%; border-radius: 50%; object-fit: cover; display: block;
+    border: 4px solid #fff; background: #fff;
+    animation: ringSpinRev 6s linear infinite;
+}
+.dev-avatar .dev-initials {
+    display: flex; align-items: center; justify-content: center; box-sizing: border-box;
+    font-family: 'Poppins', sans-serif; font-weight: 800; font-size: 38px; color: #fff;
+    background: linear-gradient(135deg, #0e9a6a, #063d1e);
+}
+@keyframes ringSpin    { to { transform: rotate(360deg); } }
+@keyframes ringSpinRev { to { transform: rotate(-360deg); } }
+
+.dev-card { text-align: center; margin: 4px 0 18px 0; animation: devIn .9s .2s both; }
+.dev-name {
+    font-family: 'Poppins', sans-serif; font-weight: 800; font-size: 26px; margin-top: 14px;
+    background: linear-gradient(90deg, #0b6e4f, #1e88e5, #8e24aa, #ef6c00, #0b6e4f);
+    background-size: 250% auto; -webkit-background-clip: text; background-clip: text;
+    -webkit-text-fill-color: transparent; animation: nameShine 5s linear infinite;
+    letter-spacing: .5px;
+}
+.dev-role { color: #5a6b5d; font-size: 13.5px; font-weight: 500; margin-top: 2px; }
+.dev-badge {
+    display: inline-block; margin-top: 8px; padding: 4px 14px; border-radius: 30px;
+    font-size: 11.5px; font-weight: 700; letter-spacing: .6px; color: #7a4b00;
+    background: linear-gradient(120deg, #fff3c4, #ffe082); border: 1px solid #ffd54f;
+}
+@keyframes nameShine { to { background-position: 250% center; } }
+@keyframes devIn { from {opacity:0; transform: translateY(24px) scale(.94);} to {opacity:1; transform:none;} }
+</style>
+"""
+
 # =========================
 # LOGIN SYSTEM  (Bulb style)
 # =========================
@@ -299,12 +374,25 @@ if not st.session_state.logged_in:
         unsafe_allow_html=True
     )
 
+    st.markdown(DEV_CSS, unsafe_allow_html=True)
+    st.markdown(
+        f"""
+        <div class="dev-card">
+            {profile_avatar_html(140)}
+            <div class="dev-name">{DEV_NAME}</div>
+            <div class="dev-role">{DEV_TITLE}</div>
+            <span class="dev-badge">✨ SYSTEM DEVELOPER</span>
+        </div>
+        """,
+        unsafe_allow_html=True
+    )
+
     lc1, lc2, lc3 = st.columns([2, 1, 2])
     with lc2:
         try:
-            st.image(NRSP_LOGO, width=90)
+            st.image(NRSP_LOGO, width=70)
         except Exception:
-            st.markdown('<div class="lit-bulb">💡</div>', unsafe_allow_html=True)
+            pass
 
     st.markdown('<div class="login-title">NRSP — SPHF MIS</div>', unsafe_allow_html=True)
     st.markdown('<div class="login-subtitle">Flood Reconstruction Monitoring &amp; Information System</div>', unsafe_allow_html=True)
@@ -734,16 +822,96 @@ st.markdown(
         word-break: break-word;
     }
 
+
+    /* ============ PROFILE IN SIDEBAR ============ */
+    .side-dev { text-align:center; margin: 0 0 22px 0; }
+    .side-dev .dev-avatar { box-shadow: 0 6px 20px rgba(0,0,0,.35), 0 0 20px rgba(255,213,79,.5); }
+    .side-dev-name { color:#fff; font-weight:800; font-size:17px; margin-top:10px; font-family:'Poppins',sans-serif; }
+    .side-dev-role { color:#bfe8d3; font-size:12px; font-weight:500; }
+
+    /* ============ CLICKABLE THINGS: STYLISH EVERYWHERE ============ */
+    .stButton>button, .stDownloadButton>button, div[data-testid="stFormSubmitButton"] button {
+        position: relative; overflow: hidden; border-radius: 12px !important;
+        transition: transform .2s ease, box-shadow .25s ease, filter .2s ease !important;
+    }
+    .stButton>button::before, .stDownloadButton>button::before {
+        content:""; position:absolute; top:0; left:-120%; width:60%; height:100%;
+        background: linear-gradient(120deg, transparent, rgba(255,255,255,.45), transparent);
+        transform: skewX(-20deg); transition: left .6s ease;
+    }
+    .stButton>button:hover::before, .stDownloadButton>button:hover::before { left: 140%; }
+    .stButton>button:hover, .stDownloadButton>button:hover {
+        transform: translateY(-3px) scale(1.02) !important; filter: brightness(1.08);
+    }
+    .stButton>button:active, .stDownloadButton>button:active { transform: scale(.96) !important; }
+
+    /* Selectboxes / multiselect */
+    div[data-baseweb="select"] > div {
+        border-radius: 12px !important; border: 1.5px solid #cfe3d6 !important;
+        background: #ffffff !important; transition: .2s ease;
+    }
+    div[data-baseweb="select"] > div:hover {
+        border-color: #0b6e4f !important; box-shadow: 0 6px 18px rgba(11,110,79,.15);
+        transform: translateY(-1px);
+    }
+    div[data-baseweb="select"] > div:focus-within {
+        border-color: #0b6e4f !important; box-shadow: 0 0 0 4px rgba(11,110,79,.15) !important;
+    }
+    ul[role="listbox"] li { transition: .15s ease; }
+    ul[role="listbox"] li:hover { background: #e6f5ec !important; padding-left: 20px; }
+    span[data-baseweb="tag"] {
+        background: linear-gradient(120deg, #0b6e4f, #1565c0) !important; color:#fff !important;
+        border-radius: 8px !important;
+    }
+
+    /* Checkbox / radio */
+    label[data-baseweb="checkbox"] { padding: 6px 12px; border-radius: 10px; transition: .2s ease; }
+    label[data-baseweb="checkbox"]:hover { background: #e6f5ec; transform: translateX(3px); }
+    label[data-baseweb="checkbox"] span[role="checkbox"],
+    label[data-baseweb="radio"] > div:first-child { transition: .2s ease; }
+
+    /* Expanders & tabs */
+    div[data-testid="stExpander"] {
+        border-radius: 14px; border: 1px solid #dcebe1; overflow: hidden;
+        box-shadow: 0 6px 18px rgba(0,60,30,.06); transition: .2s ease;
+    }
+    div[data-testid="stExpander"]:hover { box-shadow: 0 10px 26px rgba(0,60,30,.14); }
+    button[data-baseweb="tab"] { border-radius: 10px 10px 0 0; transition: .2s ease; font-weight:600; }
+    button[data-baseweb="tab"]:hover { background: #e6f5ec; }
+
+    /* Sidebar controls glow */
+    section[data-testid="stSidebar"] div[data-baseweb="select"] > div:hover {
+        box-shadow: 0 0 0 3px rgba(255,255,255,.35), 0 8px 20px rgba(0,0,0,.25);
+    }
+
+    /* Cards fade in */
+    .kpi-card, div[data-testid="stMetric"], .nrsp-table-wrap, .nrsp-section, .nrsp-profile-card {
+        animation: fadeUp .7s ease both;
+    }
+    @keyframes fadeUp { from {opacity:0; transform: translateY(18px);} to {opacity:1; transform:none;} }
+
+    /* Nicer scrollbar */
+    ::-webkit-scrollbar { width: 10px; height: 10px; }
+    ::-webkit-scrollbar-thumb { background: linear-gradient(#0b6e4f, #1565c0); border-radius: 10px; }
+    ::-webkit-scrollbar-track { background: #e8f1ec; }
+
     </style>
     """,
     unsafe_allow_html=True
 )
+
+st.markdown(DEV_CSS, unsafe_allow_html=True)
 
 st.sidebar.markdown(
     """
     <div class="sidebar-brand">
         <h3>NRSP · SPHF MIS</h3>
         <p>Flood Reconstruction Monitoring</p>
+    </div>
+    <div class="side-dev">
+        """ + profile_avatar_html(86) + """
+        <div class="side-dev-name">""" + DEV_NAME + """</div>
+        <div class="side-dev-role">MIS – M&amp;E Officer</div>
     </div>
     """,
     unsafe_allow_html=True
@@ -2692,8 +2860,14 @@ st.markdown(
         padding-top:10px;
         padding-bottom:10px;
     ">
-        Designed &amp; Developed by <b>Waseem Baloch</b><br>
-        MIS – M&amp;E Officer, NRSP SPHF Project
+        <div style="display:flex;align-items:center;justify-content:center;gap:16px;flex-wrap:wrap;">
+            """ + profile_avatar_html(64) + """
+            <div style="text-align:left;">
+                Designed &amp; Developed by<br>
+                <b style="font-size:18px;font-family:Poppins,sans-serif;color:#0b6e4f;">""" + DEV_NAME + """</b><br>
+                MIS – M&amp;E Officer, NRSP SPHF Project
+            </div>
+        </div>
     </div>
     """,
     unsafe_allow_html=True
