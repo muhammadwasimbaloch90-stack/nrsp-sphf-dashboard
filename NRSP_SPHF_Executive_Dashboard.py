@@ -2641,11 +2641,11 @@ PLR_ID_COLS = [
 
 
 def build_plr_lists(data):
-    """Return (sheets, conflicts).
+    """Return (sheets, checks).
 
-    Har stage ki condition alag check hoti hai: Stage Verify = Yes aur
-    agli installment nahi aayi. Pichli installment aayi ho ya nahi,
-    is se koi farq nahi parta.
+    Installment sequence se aati hai (2nd -> 3rd -> 4th), is liye har
+    beneficiary sirf EK list me aata hai: jo installment sab se pehle
+    baqi hai. Us ka stage Verify = Yes hona chahiye.
     """
     data = data.sort_values(["District", "UC", "Village"])
     status_cols = [PLINTH, LINTEL, ROOF, SPHF1, SPHF2, SPHF3, SPHF4]
@@ -2659,36 +2659,48 @@ def build_plr_lists(data):
         out.insert(0, "S. No.", range(1, len(out) + 1))
         return out
 
+    def _add_note(notes, mask, text):
+        notes[mask] += text + "; "
+
     sheets = {}
-    pending_text = pd.Series("", index=data.index)
-    conflict_text = pd.Series("", index=data.index)
+    notes = pd.Series("", index=data.index)
+    earlier_received = pd.Series(True, index=data.index)   # pichli sab aa chuki
+    any_due = pd.Series(False, index=data.index)
+    next_inst = pd.Series("", index=data.index)
 
-    for stage_name, verify_col, inst, sphf_col, wd_col in PLR_RULES:
-        verified = is_yes(data[verify_col])
-        not_released = verified & ~is_yes(data[sphf_col])
-        # Withdrawal Yes hai to paisa aa chuka hai: sheet ki entry check karni hogi
-        conflict = not_released & is_yes(data[wd_col])
-        due = not_released & ~is_yes(data[wd_col])
+    for i, (stage_name, verify_col, inst, sphf_col, wd_col) in enumerate(PLR_RULES):
+        # Withdrawal Yes ho to bhi installment aayi hui mani jayegi
+        received = is_yes(data[sphf_col]) | is_yes(data[wd_col])
+        first_missing = earlier_received & ~received
+        due = first_missing & is_yes(data[verify_col])
 
-        sheets[stage_name] = _make(data[due], {"Pending Installment": f"{inst} Installment"})
-        pending_text[due] += f"{inst}, "
-        conflict_text[conflict] += f"{inst}, "
+        sheets[stage_name] = _make(data[due], {"Next Installment": f"{inst} Installment"})
+        next_inst[due] = f"{inst} Installment"
+        any_due |= due
 
-    any_due = pending_text != ""
+        # Agla stage verify hai magar yeh wala nahi: sheet check karni hogi
+        later_verified = pd.Series(False, index=data.index)
+        for _, later_col, _, _, _ in PLR_RULES[i + 1:]:
+            later_verified |= is_yes(data[later_col])
+        _add_note(
+            notes, first_missing & ~is_yes(data[verify_col]) & later_verified,
+            f"{inst} installment baqi hai, {stage_name} Verify Yes nahi magar agla stage Yes hai"
+        )
+        _add_note(
+            notes, is_yes(data[wd_col]) & ~is_yes(data[sphf_col]),
+            f"{inst} Withdrawal Yes hai magar Disbursement Yes nahi"
+        )
+
+        earlier_received &= received
+
     sheets = {
-        "All PLR": _make(
-            data[any_due],
-            {"Pending Installment(s)": pending_text[any_due].str.rstrip(", ")}
-        ),
+        "All PLR": _make(data[any_due], {"Next Installment": next_inst[any_due]}),
         **sheets
     }
 
-    has_conflict = conflict_text != ""
-    conflicts = _make(
-        data[has_conflict],
-        {"Check Installment(s)": conflict_text[has_conflict].str.rstrip(", ")}
-    )
-    return sheets, conflicts
+    flagged = notes != ""
+    checks = _make(data[flagged], {"Check Reason": notes[flagged].str.rstrip("; ")})
+    return sheets, checks
 
 
 @st.cache_data(show_spinner=False)
@@ -2757,18 +2769,18 @@ def create_plr_excel(sheets, conflicts, filter_text):
     for stage_name, _, inst, _, _ in PLR_RULES:
         summary.append([
             stage_name,
-            f"{stage_name} Verified = Yes, {inst} installment nahi aayi",
+            f"{stage_name} Verified = Yes, agli baqi installment {inst} hai",
             len(sheets[stage_name])
         ])
     summary.append([
         "All PLR",
-        "Unique beneficiaries (har beneficiary sirf ek baar)",
+        "Plinth + Lintel + Roof ka total",
         len(sheets["All PLR"])
     ])
     if not conflicts.empty:
         summary.append([
             "Data Check",
-            "Disbursement Yes nahi, magar Withdrawal Yes: sheet check karein",
+            "Sheet ki entry check karein (wajah Check Reason column me)",
             len(conflicts)
         ])
     summary.column_dimensions["A"].width = 16
@@ -2788,7 +2800,7 @@ def create_plr_excel(sheets, conflicts, filter_text):
 section_header("📗 PLR List Download (Excel)")
 
 st.caption(
-    "Plinth / Lintel / Roof Verified = Yes, lekin agli installment (2nd / 3rd / 4th) nahi aayi."
+    "Verified = Yes aur installment baqi. Har beneficiary sirf ek list me: jo installment sequence me pehle baqi hai (2nd → 3rd → 4th)."
 )
 
 plr_c1, plr_c2 = st.columns(2)
@@ -2825,12 +2837,12 @@ m1, m2, m3, m4 = st.columns(4)
 m1.metric("Plinth → 2nd Pending", len(plr_sheets["Plinth"]))
 m2.metric("Lintel → 3rd Pending", len(plr_sheets["Lintel"]))
 m3.metric("Roof → 4th Pending", len(plr_sheets["Roof"]))
-m4.metric("Unique Beneficiaries", len(plr_sheets["All PLR"]))
+m4.metric("Total Beneficiaries", len(plr_sheets["All PLR"]))
 
 if not plr_conflicts.empty:
     st.warning(
-        f"⚠️ {len(plr_conflicts)} record(s) me Withdrawal = Yes hai magar Disbursement Yes nahi. "
-        "Ye Excel ki 'Data Check' sheet me hain."
+        f"⚠️ {len(plr_conflicts)} record(s) ki entry check karni hai. "
+        "Excel ki 'Data Check' sheet me wajah likhi hai."
     )
 
 plr_filter_text = (
