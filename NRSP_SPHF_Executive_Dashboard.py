@@ -1156,7 +1156,11 @@ def load_data():
     url = f"https://docs.google.com/spreadsheets/d/{SHEET_ID}/export?format=csv&gid={GID}"
 
     try:
-        df = pd.read_csv(url)
+        # Text rakho taake shuru ke zero (0300..., account no.) na katen
+        df = pd.read_csv(
+            url,
+            dtype={"Mobile Number": str, "CNIC No.": str, "Account No.": str}
+        )
         df.columns = df.columns.str.strip()
 
         # ------------------------------------------------------------
@@ -2617,6 +2621,230 @@ else:
             mime="application/pdf",
             key=f"uc_pdf_{_safe_name(uc_name)}"
         )
+
+# =========================
+# PLR LIST (EXCEL) - Verified, lekin agli installment nahi aayi
+# =========================
+
+# (Stage, Verify column, agli installment, SPHF column, Withdrawal column)
+PLR_RULES = [
+    ("Plinth", PLINTH, "2nd", SPHF2, WD2),
+    ("Lintel", LINTEL, "3rd", SPHF3, WD3),
+    ("Roof",   ROOF,   "4th", SPHF4, WD4),
+]
+
+PLR_ID_COLS = [
+    "UUID", "Beneficiary Name", "Father/Husband Name", "Mobile Number",
+    "Gender", "CNIC No.", "District", "Tehsil", "UC", "Village",
+    "Account No.", "Bank"
+]
+
+
+def build_plr_lists(data):
+    """Return (sheets, conflicts).
+
+    Har stage ki condition alag check hoti hai: Stage Verify = Yes aur
+    agli installment nahi aayi. Pichli installment aayi ho ya nahi,
+    is se koi farq nahi parta.
+    """
+    data = data.sort_values(["District", "UC", "Village"])
+    status_cols = [PLINTH, LINTEL, ROOF, SPHF1, SPHF2, SPHF3, SPHF4]
+
+    def _make(rows, extra):
+        out = rows[PLR_ID_COLS].copy()
+        for name, values in extra.items():
+            out[name] = values
+        for c in status_cols + [REMARKS]:
+            out[c] = rows[c]
+        out.insert(0, "S. No.", range(1, len(out) + 1))
+        return out
+
+    sheets = {}
+    pending_text = pd.Series("", index=data.index)
+    conflict_text = pd.Series("", index=data.index)
+
+    for stage_name, verify_col, inst, sphf_col, wd_col in PLR_RULES:
+        verified = is_yes(data[verify_col])
+        not_released = verified & ~is_yes(data[sphf_col])
+        # Withdrawal Yes hai to paisa aa chuka hai: sheet ki entry check karni hogi
+        conflict = not_released & is_yes(data[wd_col])
+        due = not_released & ~is_yes(data[wd_col])
+
+        sheets[stage_name] = _make(data[due], {"Pending Installment": f"{inst} Installment"})
+        pending_text[due] += f"{inst}, "
+        conflict_text[conflict] += f"{inst}, "
+
+    any_due = pending_text != ""
+    sheets = {
+        "All PLR": _make(
+            data[any_due],
+            {"Pending Installment(s)": pending_text[any_due].str.rstrip(", ")}
+        ),
+        **sheets
+    }
+
+    has_conflict = conflict_text != ""
+    conflicts = _make(
+        data[has_conflict],
+        {"Check Installment(s)": conflict_text[has_conflict].str.rstrip(", ")}
+    )
+    return sheets, conflicts
+
+
+@st.cache_data(show_spinner=False)
+def create_plr_excel(sheets, conflicts, filter_text):
+    """Formatted Excel file: Summary + All PLR + Plinth + Lintel + Roof."""
+    from openpyxl import Workbook
+    from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
+    from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+    from openpyxl.utils import get_column_letter
+
+    head_fill = PatternFill("solid", fgColor="0B6E4F")
+    head_font = Font(bold=True, color="FFFFFF")
+    thin = Side(style="thin", color="BFBFBF")
+    border = Border(left=thin, right=thin, top=thin, bottom=thin)
+
+    def _clean(v):
+        if pd.isna(v):
+            return ""
+        if isinstance(v, float) and v.is_integer():
+            return str(int(v))
+        return ILLEGAL_CHARACTERS_RE.sub("", str(v)).strip()
+
+    def _write(ws, frame):
+        ws.append([str(c) for c in frame.columns])
+        for values in frame.itertuples(index=False, name=None):
+            ws.append([_clean(v) for v in values])
+
+        for row in ws.iter_rows():
+            for cell in row:
+                cell.border = border
+                if cell.data_type == "f":          # "=" wala text formula na bane
+                    cell.data_type = "s"
+        for cell in ws[1]:
+            cell.fill = head_fill
+            cell.font = head_font
+            cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+
+        for i, column in enumerate(ws.iter_cols(), start=1):
+            longest = max((len(str(c.value or "")) for c in column[1:]), default=0)
+            ws.column_dimensions[get_column_letter(i)].width = min(max(longest + 3, 12), 40)
+
+        # S. No. ko number rakho
+        for r in range(2, ws.max_row + 1):
+            ws.cell(r, 1).value = r - 1
+
+        ws.freeze_panes = "D2"
+        ws.auto_filter.ref = ws.dimensions
+        ws.page_setup.orientation = "landscape"
+        ws.page_setup.paperSize = ws.PAPERSIZE_A4
+        ws.sheet_properties.pageSetUpPr.fitToPage = True
+        ws.page_setup.fitToHeight = 0
+        ws.print_title_rows = "1:1"
+
+    wb = Workbook()
+    summary = wb.active
+    summary.title = "Summary"
+    summary.append(["NRSP - SPHF PLR List"])
+    summary["A1"].font = Font(bold=True, size=14)
+    summary.append([filter_text])
+    summary.append([])
+    summary.append(["Sheet", "Condition", "Total"])
+    for cell in summary[4]:
+        cell.fill = head_fill
+        cell.font = head_font
+
+    for stage_name, _, inst, _, _ in PLR_RULES:
+        summary.append([
+            stage_name,
+            f"{stage_name} Verified = Yes, {inst} installment nahi aayi",
+            len(sheets[stage_name])
+        ])
+    summary.append([
+        "All PLR",
+        "Unique beneficiaries (har beneficiary sirf ek baar)",
+        len(sheets["All PLR"])
+    ])
+    if not conflicts.empty:
+        summary.append([
+            "Data Check",
+            "Disbursement Yes nahi, magar Withdrawal Yes: sheet check karein",
+            len(conflicts)
+        ])
+    summary.column_dimensions["A"].width = 16
+    summary.column_dimensions["B"].width = 68
+    summary.column_dimensions["C"].width = 10
+
+    for name, frame in sheets.items():
+        _write(wb.create_sheet(name), frame)
+    if not conflicts.empty:
+        _write(wb.create_sheet("Data Check"), conflicts)
+
+    buffer = BytesIO()
+    wb.save(buffer)
+    return buffer.getvalue()
+
+
+section_header("📗 PLR List Download (Excel)")
+
+st.caption(
+    "Plinth / Lintel / Roof Verified = Yes, lekin agli installment (2nd / 3rd / 4th) nahi aayi."
+)
+
+plr_c1, plr_c2 = st.columns(2)
+
+plr_district = plr_c1.selectbox(
+    "📍 Select District",
+    ["All"] + sorted(pdf_base[DISTRICT].dropna().astype(str).unique().tolist()),
+    key="plr_district"
+)
+
+plr_bank = plr_c2.selectbox(
+    "🏦 Select Bank",
+    ["All"] + sorted(pdf_base[BANK].dropna().astype(str).unique().tolist()),
+    key="plr_bank"
+)
+
+plr_skip_remarks = st.checkbox(
+    "Remarks wale cases list se nikal dein",
+    value=False,
+    key="plr_skip_remarks"
+)
+
+plr_data = pdf_base
+if plr_district != "All":
+    plr_data = plr_data[plr_data[DISTRICT].astype(str) == plr_district]
+if plr_bank != "All":
+    plr_data = plr_data[plr_data[BANK].astype(str) == plr_bank]
+if plr_skip_remarks:
+    plr_data = plr_data[no_remarks(plr_data[REMARKS])]
+
+plr_sheets, plr_conflicts = build_plr_lists(plr_data)
+
+m1, m2, m3, m4 = st.columns(4)
+m1.metric("Plinth → 2nd Pending", len(plr_sheets["Plinth"]))
+m2.metric("Lintel → 3rd Pending", len(plr_sheets["Lintel"]))
+m3.metric("Roof → 4th Pending", len(plr_sheets["Roof"]))
+m4.metric("Unique Beneficiaries", len(plr_sheets["All PLR"]))
+
+if not plr_conflicts.empty:
+    st.warning(
+        f"⚠️ {len(plr_conflicts)} record(s) me Withdrawal = Yes hai magar Disbursement Yes nahi. "
+        "Ye Excel ki 'Data Check' sheet me hain."
+    )
+
+plr_filter_text = (
+    f"District: {plr_district} | Bank: {plr_bank} | "
+    f"Remarks cases: {'Excluded' if plr_skip_remarks else 'Included'}"
+)
+
+st.download_button(
+    label="📗 Download PLR Excel File",
+    data=create_plr_excel(plr_sheets, plr_conflicts, plr_filter_text),
+    file_name=f"PLR_List_{datetime.date.today():%d-%m-%Y}.xlsx",
+    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    key="plr_excel_download"
+)
 
 # =========================
 # REMARKS
