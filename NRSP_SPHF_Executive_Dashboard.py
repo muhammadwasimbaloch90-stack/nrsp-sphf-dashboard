@@ -1156,7 +1156,7 @@ def load_data():
     url = f"https://docs.google.com/spreadsheets/d/{SHEET_ID}/export?format=csv&gid={GID}"
 
     try:
-        # Text rakho taake shuru ke zero (0300..., account no.) na katen
+        # Keep as text so leading zeros (0300..., account no.) are not lost
         df = pd.read_csv(
             url,
             dtype={"Mobile Number": str, "CNIC No.": str, "Account No.": str}
@@ -1195,8 +1195,8 @@ def load_data():
 
         if max(positions) >= len(cols):
             st.error(
-                "❌ Google Sheet me expected columns (up to AG) nahi mile. "
-                "Sheet ka structure check karein."
+                "❌ Expected columns (up to AG) were not found in the Google Sheet. "
+                "Please check the sheet structure."
             )
             st.stop()
 
@@ -2623,10 +2623,10 @@ else:
         )
 
 # =========================
-# PLR LIST (EXCEL) - Verified, lekin agli installment nahi aayi
+# PLR LIST (EXCEL) - Verified, next installment pending
 # =========================
 
-# (Stage, Verify column, agli installment, SPHF column, Withdrawal column)
+# (Stage, Verify column, next installment, SPHF column, Withdrawal column)
 PLR_RULES = [
     ("Plinth", PLINTH, "2nd", SPHF2, WD2),
     ("Lintel", LINTEL, "3rd", SPHF3, WD3),
@@ -2643,9 +2643,9 @@ PLR_ID_COLS = [
 def build_plr_lists(data):
     """Return (sheets, checks).
 
-    Installment sequence se aati hai (2nd -> 3rd -> 4th), is liye har
-    beneficiary sirf EK list me aata hai: jo installment sab se pehle
-    baqi hai. Us ka stage Verify = Yes hona chahiye.
+    Installments are released in sequence (2nd -> 3rd -> 4th), so each
+    beneficiary appears in only ONE list: the earliest pending installment,
+    provided the related stage is verified.
     """
     data = data.sort_values(["District", "UC", "Village"])
     status_cols = [PLINTH, LINTEL, ROOF, SPHF1, SPHF2, SPHF3, SPHF4]
@@ -2664,12 +2664,12 @@ def build_plr_lists(data):
 
     sheets = {}
     notes = pd.Series("", index=data.index)
-    earlier_received = pd.Series(True, index=data.index)   # pichli sab aa chuki
+    earlier_received = pd.Series(True, index=data.index)   # all earlier ones received
     any_due = pd.Series(False, index=data.index)
     next_inst = pd.Series("", index=data.index)
 
     for i, (stage_name, verify_col, inst, sphf_col, wd_col) in enumerate(PLR_RULES):
-        # Withdrawal Yes ho to bhi installment aayi hui mani jayegi
+        # Withdrawal = Yes also means the installment was received
         received = is_yes(data[sphf_col]) | is_yes(data[wd_col])
         first_missing = earlier_received & ~received
         due = first_missing & is_yes(data[verify_col])
@@ -2678,17 +2678,17 @@ def build_plr_lists(data):
         next_inst[due] = f"{inst} Installment"
         any_due |= due
 
-        # Agla stage verify hai magar yeh wala nahi: sheet check karni hogi
+        # A later stage is verified but this one is not: check the sheet
         later_verified = pd.Series(False, index=data.index)
         for _, later_col, _, _, _ in PLR_RULES[i + 1:]:
             later_verified |= is_yes(data[later_col])
         _add_note(
             notes, first_missing & ~is_yes(data[verify_col]) & later_verified,
-            f"{inst} installment baqi hai, {stage_name} Verify Yes nahi magar agla stage Yes hai"
+            f"{inst} installment pending: {stage_name} is not verified but a later stage is"
         )
         _add_note(
             notes, is_yes(data[wd_col]) & ~is_yes(data[sphf_col]),
-            f"{inst} Withdrawal Yes hai magar Disbursement Yes nahi"
+            f"{inst} Withdrawal is Yes but Disbursement is not Yes"
         )
 
         earlier_received &= received
@@ -2731,7 +2731,7 @@ def create_plr_excel(sheets, conflicts, filter_text):
         for row in ws.iter_rows():
             for cell in row:
                 cell.border = border
-                if cell.data_type == "f":          # "=" wala text formula na bane
+                if cell.data_type == "f":          # keep text starting with "=" from becoming a formula
                     cell.data_type = "s"
         for cell in ws[1]:
             cell.fill = head_fill
@@ -2742,7 +2742,7 @@ def create_plr_excel(sheets, conflicts, filter_text):
             longest = max((len(str(c.value or "")) for c in column[1:]), default=0)
             ws.column_dimensions[get_column_letter(i)].width = min(max(longest + 3, 12), 40)
 
-        # S. No. ko number rakho
+        # keep S. No. numeric
         for r in range(2, ws.max_row + 1):
             ws.cell(r, 1).value = r - 1
 
@@ -2769,18 +2769,18 @@ def create_plr_excel(sheets, conflicts, filter_text):
     for stage_name, _, inst, _, _ in PLR_RULES:
         summary.append([
             stage_name,
-            f"{stage_name} Verified = Yes, agli baqi installment {inst} hai",
+            f"{stage_name} Verified = Yes, {inst} installment pending",
             len(sheets[stage_name])
         ])
     summary.append([
         "All PLR",
-        "Plinth + Lintel + Roof ka total",
+        "Total of Plinth + Lintel + Roof",
         len(sheets["All PLR"])
     ])
     if not conflicts.empty:
         summary.append([
             "Data Check",
-            "Sheet ki entry check karein (wajah Check Reason column me)",
+            "Please verify these entries (see Check Reason column)",
             len(conflicts)
         ])
     summary.column_dimensions["A"].width = 16
@@ -2800,7 +2800,7 @@ def create_plr_excel(sheets, conflicts, filter_text):
 section_header("📗 PLR List Download (Excel)")
 
 st.caption(
-    "Verified = Yes aur installment baqi. Har beneficiary sirf ek list me: jo installment sequence me pehle baqi hai (2nd → 3rd → 4th)."
+    "Stage verified and installment pending. Each beneficiary appears in only one list, based on the earliest pending installment (2nd → 3rd → 4th)."
 )
 
 plr_c1, plr_c2 = st.columns(2)
@@ -2818,7 +2818,7 @@ plr_bank = plr_c2.selectbox(
 )
 
 plr_skip_remarks = st.checkbox(
-    "Remarks wale cases list se nikal dein",
+    "Exclude cases with Remarks",
     value=False,
     key="plr_skip_remarks"
 )
@@ -2841,8 +2841,8 @@ m4.metric("Total Beneficiaries", len(plr_sheets["All PLR"]))
 
 if not plr_conflicts.empty:
     st.warning(
-        f"⚠️ {len(plr_conflicts)} record(s) ki entry check karni hai. "
-        "Excel ki 'Data Check' sheet me wajah likhi hai."
+        f"⚠️ {len(plr_conflicts)} record(s) need checking. "
+        "See the 'Data Check' sheet in the Excel file for the reason."
     )
 
 plr_filter_text = (
